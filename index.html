@@ -1456,6 +1456,17 @@ async function getJSON(url, ms){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 8000);
   try { const r = await fetch(url, {signal:ac.signal}); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); }
 }
+function loadImg(url, ms){
+  return new Promise(res => {
+    if (!httpsOnly(url)) return res(false);
+    const im = new Image(), t = setTimeout(() => { im.src = ''; res(false); }, ms || 9000);
+    im.referrerPolicy = 'no-referrer';
+    im.onload = () => { clearTimeout(t); res(im.naturalWidth > 20 && im.naturalHeight > 20); };
+    im.onerror = () => { clearTimeout(t); res(false); };
+    im.src = url;
+  });
+}
+async function firstLoading(list){ for (const u of [...new Set(list.filter(Boolean))]) { if (await loadImg(u)) return u; } return ''; }
 const norm = s => String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 async function findMovie(title, year){
   const out = {};
@@ -1464,7 +1475,8 @@ async function findMovie(title, year){
     const rs = (d && d.results) || [], nt = norm(title);
     const pick = rs.find(r => norm(r.trackName)===nt && (!year || String(r.releaseDate||'').startsWith(year))) || rs.find(r => norm(r.trackName)===nt) || rs.find(r => norm(r.trackName).includes(nt) && (!year || String(r.releaseDate||'').startsWith(year))) || null;
     if (pick){
-      out.poster = httpsOnly(String(pick.artworkUrl100||'').replace(/\/\d+x\d+bb\./, '/600x900bb.'));
+      const a = String(pick.artworkUrl100||'');
+      out.cands = [a.replace(/\/\d+x\d+bb\./, '/600x900bb.'), a.replace(/\/\d+x\d+bb\./, '/600x600bb.'), a.replace(/\/\d+x\d+bb\./, '/400x400bb.'), a].map(httpsOnly);
       out.year = String(pick.releaseDate||'').slice(0,4);
       out.director = String(pick.artistName||'');
       out.runtime = pick.trackTimeMillis ? Math.round(pick.trackTimeMillis/60000) : 0;
@@ -1472,12 +1484,14 @@ async function findMovie(title, year){
       out.plot = String(pick.shortDescription || pick.longDescription || '').replace(/\s+/g,' ').slice(0,220);
     }
   } catch(e){}
+  out.poster = await firstLoading(out.cands || []);
   if (!out.poster){
     try {
       const q = encodeURIComponent(title + ' ' + (year || out.year || '') + ' film');
-      const d = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&gsrsearch=' + q + '&prop=pageimages&piprop=thumbnail&pithumbsize=600&pilicense=any');
-      const pg = d && d.query && d.query.pages && Object.values(d.query.pages)[0];
-      if (pg && pg.thumbnail) out.poster = httpsOnly(pg.thumbnail.source);
+      const d = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=2&gsrsearch=' + q + '&prop=pageimages&piprop=thumbnail%7Coriginal&pithumbsize=400&pilicense=any');
+      const pages = d && d.query && d.query.pages ? Object.values(d.query.pages).sort((a,b) => (a.index||0)-(b.index||0)) : [];
+      const cands = []; pages.forEach(pg => { if (pg.thumbnail) cands.push(httpsOnly(pg.thumbnail.source)); if (pg.original) cands.push(httpsOnly(pg.original.source)); });
+      out.poster = await firstLoading(cands);
     } catch(e){}
   }
   return out;
@@ -1488,7 +1502,7 @@ async function findBook(title, author){
     const d = await getJSON('https://openlibrary.org/search.json?limit=5&fields=title,author_name,cover_i,number_of_pages_median,first_publish_year&title=' + encodeURIComponent(title) + (author ? '&author=' + encodeURIComponent(author) : ''));
     const docs = (d && d.docs) || [], pick = docs.find(x => x.cover_i) || docs[0];
     if (pick){
-      if (pick.cover_i) out.cover = 'https://covers.openlibrary.org/b/id/' + pick.cover_i + '-L.jpg';
+      if (pick.cover_i) out.cover = await firstLoading(['https://covers.openlibrary.org/b/id/' + pick.cover_i + '-L.jpg?default=false', 'https://covers.openlibrary.org/b/id/' + pick.cover_i + '-M.jpg?default=false']);
       out.author = (pick.author_name||[])[0] || '';
       out.pages = pick.number_of_pages_median || 0;
     }
@@ -1499,7 +1513,7 @@ async function findBook(title, author){
       const v = ((d && d.items) || []).map(i => i.volumeInfo).find(x => x && x.imageLinks) || ((d && d.items) || [])[0]?.volumeInfo;
       if (v){
         const img = v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail);
-        if (img) out.cover = httpsOnly(img.replace(/^http:/,'https:').replace('&edge=curl',''));
+        if (img){ const u = img.replace(/^http:/,'https:').replace('&edge=curl',''); out.cover = await firstLoading([u.replace('zoom=1','zoom=2'), u]); }
         if (!out.author) out.author = (v.authors||[])[0] || '';
         if (!out.pages) out.pages = v.pageCount || 0;
       }
