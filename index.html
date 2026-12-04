@@ -1440,12 +1440,12 @@ function loadSample(){
 
 /* ================= online posters and covers (work in the standalone app; blocked inside Claude) ================= */
 const FIND = new Set();
-const httpsOnly = u => /^https:\/\/[^\s"'<>]+$/i.test(u||'') ? u : '';
+const httpsOnly = u => { u = String(u||'').trim().replace(/^http:\/\//i, 'https://'); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : ''; };
 function jsonp(url, ms){
   return new Promise((res, rej) => {
     const cb = '__jp' + Math.random().toString(36).slice(2), s = document.createElement('script');
     const done = (v, err) => { clearTimeout(t); try { delete window[cb]; } catch(e){ window[cb] = undefined; } s.remove(); err ? rej(err) : res(v); };
-    const t = setTimeout(() => done(null, new Error('timeout')), ms || 8000);
+    const t = setTimeout(() => done(null, new Error('timeout')), ms || 12000);
     window[cb] = d => done(d);
     s.onerror = () => done(null, new Error('blocked'));
     s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
@@ -1453,7 +1453,7 @@ function jsonp(url, ms){
   });
 }
 async function getJSON(url, ms){
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 8000);
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 12000);
   try { const r = await fetch(url, {signal:ac.signal}); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); }
 }
 function loadImg(url, ms){
@@ -1509,6 +1509,18 @@ async function findBook(title, author){
   } catch(e){}
   if (!out.cover){
     try {
+      const d = await jsonp('https://itunes.apple.com/search?media=ebook&entity=ebook&limit=6&term=' + encodeURIComponent(title + (author ? ' ' + author : '')));
+      const rs = (d && d.results) || [], nt = norm(title);
+      const pick = rs.find(r => norm(r.trackName)===nt) || rs.find(r => norm(r.trackName).startsWith(nt)) || rs[0];
+      if (pick && pick.artworkUrl100){
+        const a = String(pick.artworkUrl100);
+        out.cover = await firstLoading([a.replace(/\/\d+x\d+bb\./, '/600x900bb.'), a.replace(/\/\d+x\d+bb\./, '/400x600bb.'), a].map(httpsOnly));
+        if (!out.author) out.author = String(pick.artistName||'');
+      }
+    } catch(e){}
+  }
+  if (!out.cover){
+    try {
       const d = await getJSON('https://www.googleapis.com/books/v1/volumes?maxResults=3&q=' + encodeURIComponent('intitle:' + title + (author ? ' inauthor:' + author : '')));
       const v = ((d && d.items) || []).map(i => i.volumeInfo).find(x => x && x.imageLinks) || ((d && d.items) || [])[0]?.volumeInfo;
       if (v){
@@ -1521,6 +1533,11 @@ async function findBook(title, author){
   }
   return out;
 }
+/* a link field only counts if the person changed it; otherwise keep what the background search found */
+/* keep values filled in by the online search unless the person edited that field */
+function kept(sel, cur){ const el = $(sel); if (!el) return cur; return el.value === el.defaultValue ? cur : el.value.trim(); }
+function imgField(sel, cur){ const el = $(sel); if (!el) return cur; const v = el.value.trim(); return v === (el.dataset.orig||'') ? cur : v; }
+function checkImg(obj, key, label){ const u = httpsOnly(obj[key]); if (!u) return; loadImg(u).then(ok => { if (!ok){ toast('That '+label+' link is not an image. On the web page, press and hold the picture and choose Copy Image Address, then paste that.'); } }); }
 function refreshMedia(){ if (ui.tab==='movies') rMovies(); else if (ui.tab==='books') rBooks(); }
 async function enrichMovie(m, force){
   if (!m || FIND.has(m.id) || (m.poster && !force)) return;
@@ -1623,7 +1640,7 @@ function openMovie(id, markWatched){
     + '<label>Status<select id="mvSt"><option value="watch"'+(m.status==='watch'&&!markWatched?' selected':'')+'>Want to watch</option><option value="watched"'+(m.status==='watched'||markWatched?' selected':'')+'>Watched</option></select></label>'
     + '<div id="mvRateBox"><label>Your rating</label><div class="rstars" id="mvStars" data-r="'+r0+'">'+[1,2,3,4,5].map(i => '<button type="button" data-star="'+i+'" aria-label="'+i+' stars">&#9733;</button>').join('')+'<button type="button" class="btn alt sm" id="mvHalf" style="margin-left:8px">Half</button><span id="mvRv" class="mute" style="margin-left:8px"></span></div>'
     + '<label>Watched on<input type="date" id="mvOn" value="'+(m.watchedOn||today())+'"></label><label>Your thoughts<textarea id="mvRev" placeholder="What stayed with you?">'+esc(m.review)+'</textarea></label></div>'
-    + '<details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px;min-height:36px">Edit movie details</summary><label>Title<input id="mvT" value="'+esc(m.title)+'" maxlength="160"></label><div class="two"><label>Year<input id="mvY" inputmode="numeric" value="'+esc(m.year)+'"></label><label>Runtime (minutes)<input id="mvRt" inputmode="numeric" value="'+(m.runtime||'')+'"></label></div><label>Genres<input id="mvG" value="'+esc(m.genres)+'"></label><label>Director<input id="mvD" value="'+esc(m.director)+'"></label><label>Poster image link<input id="mvPo" type="url" inputmode="url" placeholder="https://..." value="'+esc(m.poster)+'"></label><button type="button" class="btn alt sm" id="mvFind" style="margin-bottom:10px">Find poster online</button></details>'
+    + '<details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px;min-height:36px">Edit movie details</summary><label>Title<input id="mvT" value="'+esc(m.title)+'" maxlength="160"></label><div class="two"><label>Year<input id="mvY" inputmode="numeric" value="'+esc(m.year)+'"></label><label>Runtime (minutes)<input id="mvRt" inputmode="numeric" value="'+(m.runtime||'')+'"></label></div><label>Genres<input id="mvG" value="'+esc(m.genres)+'"></label><label>Director<input id="mvD" value="'+esc(m.director)+'"></label><label>Poster image link<input id="mvPo" type="url" inputmode="url" placeholder="https://..." value="'+esc(m.poster)+'" data-orig="'+esc(m.poster)+'"></label><button type="button" class="btn alt sm" id="mvFind" style="margin-bottom:10px">Find poster online</button></details>'
     + '<div class="edbtns"><button class="btn">Save</button><button type="button" class="btn alt" id="mvDel">Remove</button></div>';
   const box = $('#mvStars');
   const paint = () => { const r = +box.dataset.r; box.querySelectorAll('[data-star]').forEach(b => { const i = +b.dataset.star; b.className = r>=i ? 'on' : r>=i-0.5 ? 'half' : ''; }); $('#mvRv').textContent = r ? r+' / 5' : 'Not rated'; };
@@ -1635,8 +1652,8 @@ function openMovie(id, markWatched){
   $('#mvDel').onclick = () => { ED = null; const i = V.list.indexOf(m); V.list.splice(i,1); saveV(); closeSheets(); render(); toast('Removed', () => { V.list.splice(i,0,m); saveV(); render(); }); };
   ED = {kind:'movie', id:m.id, fn: e => {
     const st = $('#mvSt').value;
-    Object.assign(m, normV({list:[Object.assign({}, m, {title:$('#mvT').value.trim()||m.title, year:$('#mvY').value.trim(), runtime:$('#mvRt').value, genres:$('#mvG').value.trim(), director:$('#mvD').value.trim(), poster:$('#mvPo').value.trim(), status:st, rating: st==='watched' ? +box.dataset.r : 0, watchedOn: st==='watched' ? ($('#mvOn').value||today()) : '', review: st==='watched' ? $('#mvRev').value.trim() : m.review})]}).list[0]);
-    ED = null; saveV(); closeSheets(); ui.mt = st; render(); toast(st==='watched' ? 'Saved to watched' : 'Saved');
+    Object.assign(m, normV({list:[Object.assign({}, m, {title:kept('#mvT', m.title)||m.title, year:kept('#mvY', m.year), runtime:kept('#mvRt', m.runtime), genres:kept('#mvG', m.genres), director:kept('#mvD', m.director), poster:imgField('#mvPo', m.poster), status:st, rating: st==='watched' ? +box.dataset.r : 0, watchedOn: st==='watched' ? ($('#mvOn').value||today()) : '', review: st==='watched' ? $('#mvRev').value.trim() : m.review})]}).list[0]);
+    ED = null; saveV(); closeSheets(); ui.mt = st; render(); toast(st==='watched' ? 'Saved to watched' : 'Saved'); if (m.poster && m.poster !== $('#mvPo').dataset.orig) checkImg(m, 'poster', 'poster');
   }};
   closeSheets(); showSheet($('#edSheet'));
 }
@@ -1826,7 +1843,7 @@ function openBook(id, mode){
     + '<label>Status<select id="bkSt"><option value="want"'+(st==='want'?' selected':'')+'>Want to read</option><option value="reading"'+(st==='reading'?' selected':'')+'>Reading</option><option value="done"'+(st==='done'?' selected':'')+'>Finished</option></select></label>'
     + '<div id="bkReadBox"><label>Current page<input id="bkPg" inputmode="numeric" value="'+(b.page||'')+'" placeholder="0"></label></div>'
     + '<div id="bkDoneBox"><label>Your rating</label><div class="rstars" id="bkStars" data-r="'+(mode==='finish'?0:b.rating)+'">'+[1,2,3,4,5].map(i => '<button type="button" data-star="'+i+'" aria-label="'+i+' stars">&#9733;</button>').join('')+'<button type="button" class="btn alt sm" id="bkHalf" style="margin-left:8px">Half</button><span id="bkRv" class="mute" style="margin-left:8px"></span></div><label>Finished on<input type="date" id="bkOn" value="'+(b.finished||today())+'"></label><label>Your thoughts<textarea id="bkRev" placeholder="What stayed with you?">'+esc(b.review)+'</textarea></label></div>'
-    + '<details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px;min-height:36px">Edit book details</summary><label>Title<input id="bkT" value="'+esc(b.title)+'" maxlength="160"></label><label>Author<input id="bkA" value="'+esc(b.author)+'"></label><div class="two"><label>Pages<input id="bkP" inputmode="numeric" value="'+(b.pages||'')+'"></label><label>Genre<input id="bkG" value="'+esc(b.genre)+'"></label></div><label>Cover image link<input id="bkCo" type="url" inputmode="url" placeholder="https://..." value="'+esc(b.cover)+'"></label><button type="button" class="btn alt sm" id="bkFind" style="margin-bottom:10px">Find cover online</button></details>'
+    + '<details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px;min-height:36px">Edit book details</summary><label>Title<input id="bkT" value="'+esc(b.title)+'" maxlength="160"></label><label>Author<input id="bkA" value="'+esc(b.author)+'"></label><div class="two"><label>Pages<input id="bkP" inputmode="numeric" value="'+(b.pages||'')+'"></label><label>Genre<input id="bkG" value="'+esc(b.genre)+'"></label></div><label>Cover image link<input id="bkCo" type="url" inputmode="url" placeholder="https://..." value="'+esc(b.cover)+'" data-orig="'+esc(b.cover)+'"></label><button type="button" class="btn alt sm" id="bkFind" style="margin-bottom:10px">Find cover online</button></details>'
     + '<div class="edbtns"><button class="btn">Save</button><button type="button" class="btn alt" id="bkDel">Remove</button></div>';
   const box = $('#bkStars');
   const paint = () => { const r = +box.dataset.r; box.querySelectorAll('[data-star]').forEach(x => { const i = +x.dataset.star; x.className = r>=i ? 'on' : r>=i-0.5 ? 'half' : ''; }); $('#bkRv').textContent = r ? r+' / 5' : 'Not rated'; };
@@ -1837,9 +1854,9 @@ function openBook(id, mode){
   $('#bkFind').onclick = () => { ED = null; closeSheets(); enrichBook(b, true); };
   $('#bkDel').onclick = () => { ED = null; const i = K.list.indexOf(b); K.list.splice(i,1); saveK(); closeSheets(); render(); toast('Removed', () => { K.list.splice(i,0,b); saveK(); render(); }); };
   ED = {kind:'book', id:b.id, fn: () => {
-    const s = $('#bkSt').value, pages = parseInt($('#bkP').value,10)||0, pg = Math.max(0, parseInt($('#bkPg').value,10)||0);
-    Object.assign(b, normK({list:[Object.assign({}, b, {title:$('#bkT').value.trim()||b.title, author:$('#bkA').value.trim(), pages, genre:$('#bkG').value.trim(), cover:$('#bkCo').value.trim(), status:s, page: s==='reading' ? (pages ? Math.min(pg, pages) : pg) : s==='done' ? pages : b.page, started: s!=='want' ? (b.started||today()) : '', finished: s==='done' ? ($('#bkOn').value||today()) : '', rating: s==='done' ? +box.dataset.r : 0, review: s==='done' ? $('#bkRev').value.trim() : b.review})]}).list[0]);
-    ED = null; saveK(); closeSheets(); ui.bt = s; render(); toast(s==='done' ? 'Saved to Finished' : 'Saved');
+    const s = $('#bkSt').value, pages = parseInt(kept('#bkP', b.pages),10)||0, pg = Math.max(0, parseInt($('#bkPg').value,10)||0);
+    Object.assign(b, normK({list:[Object.assign({}, b, {title:kept('#bkT', b.title)||b.title, author:kept('#bkA', b.author), pages, genre:kept('#bkG', b.genre), cover:imgField('#bkCo', b.cover), status:s, page: s==='reading' ? (pages ? Math.min(pg, pages) : pg) : s==='done' ? pages : b.page, started: s!=='want' ? (b.started||today()) : '', finished: s==='done' ? ($('#bkOn').value||today()) : '', rating: s==='done' ? +box.dataset.r : 0, review: s==='done' ? $('#bkRev').value.trim() : b.review})]}).list[0]);
+    ED = null; saveK(); closeSheets(); ui.bt = s; render(); toast(s==='done' ? 'Saved to Finished' : 'Saved'); if (b.cover && b.cover !== $('#bkCo').dataset.orig) checkImg(b, 'cover', 'cover');
   }};
   closeSheets(); showSheet($('#edSheet'));
   if (mode==='page') setTimeout(() => { const i = $('#bkPg'); if (i){ i.focus(); i.select(); } }, 120);
