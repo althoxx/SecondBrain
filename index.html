@@ -9,8 +9,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#08080b">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png?v=22">
+<link rel="icon" href="icon-192.png?v=22">
 <title>Second Brain</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -491,8 +491,8 @@ tfoot td{font-weight:600;border-top:2px solid var(--ink)}
     <form class="card" id="fGoalNew" autocomplete="off">
       <div class="hd"><h2 id="gfTtl">New money goal</h2></div>
       <label>Goal name <input id="gName" placeholder="e.g. Emergency fund" required maxlength="60"></label>
-      <label>Type <select id="gType"><option value="save">Save up an amount</option><option value="debt">Pay off a debt or loan</option><option value="income">Earn this much in the year</option><option value="cap">Keep yearly spending under</option><option value="catcap">Limit spending in one category</option></select></label>
-      <div class="two"><label>Target <input id="gTarget" inputmode="decimal" required placeholder="0"></label><label>Year <input id="gYear" inputmode="numeric" required></label></div>
+      <label>Type <select id="gType"><option value="save">Save up an amount</option><option value="debt">Pay off a debt or loan</option><option value="income">Earn this much</option><option value="cap">Keep spending under</option><option value="catcap">Limit spending in one category</option></select></label>
+      <label>Target <input id="gTarget" inputmode="decimal" required placeholder="0"></label><div class="two"><label>Start month <input id="gSm" type="month" required></label><label>Finish month <input id="gEm" type="month" required></label></div>
       <label id="gCatWrap" hidden>Category <select id="gCat"></select></label>
       <label id="gStartWrap"><span id="gStartLbl">Already saved</span> <input id="gStart" inputmode="decimal" placeholder="0"></label>
       <button class="btn full" id="gSave">Add goal</button>
@@ -790,7 +790,7 @@ function normM(d){
   if (typeof d.currency === 'string') o.currency = d.currency.slice(0,6);
   o.sample = !!d.sample;
   if (Array.isArray(d.entries)) o.entries = d.entries.filter(e => e && ['income','saving','expense'].includes(e.type) && isFinite(e.amount) && isDate(e.date)).map(e => ({id:String(e.id||uid()),type:e.type,amount:+e.amount,cat:String(e.cat||''),note:String(e.note||''),date:e.date,goal:e.goal?String(e.goal):''}));
-  if (Array.isArray(d.goals)) o.goals = d.goals.filter(g => g && isFinite(g.target)).map(g => ({id:String(g.id||uid()),name:String(g.name||'Goal'),type:['save','debt','income','cap','catcap'].includes(g.type)?g.type:'save',target:+g.target,year:+g.year||NOW.getFullYear(),start:+g.start||0,cat:String(g.cat||'')}));
+  if (Array.isArray(d.goals)) o.goals = d.goals.filter(g => g && isFinite(g.target)).map(g => ({id:String(g.id||uid()),name:String(g.name||'Goal'),type:['save','debt','income','cap','catcap'].includes(g.type)?g.type:'save',target:+g.target,year:+g.year||NOW.getFullYear(),sm:/^\d{4}-\d{2}$/.test(g.sm)?g.sm:(+g.year||NOW.getFullYear())+'-01',em:/^\d{4}-\d{2}$/.test(g.em)?g.em:(+g.year||NOW.getFullYear())+'-12',start:+g.start||0,cat:String(g.cat||'')})).map(g => (g.em < g.sm && (g.em = g.sm), g.year = +g.sm.slice(0,4), g));
   if (d.cats && Array.isArray(d.cats.income) && d.cats.income.length) o.cats.income = d.cats.income.map(String);
   if (d.cats && Array.isArray(d.cats.expense) && d.cats.expense.length) o.cats.expense = d.cats.expense.map(String);
   return o;
@@ -1180,7 +1180,7 @@ function rPlan(){
   } else {
     const y = ui.yy, yg = goalsFor('year', y);
     const tiles = MN.map((n,i) => { const g = goalsFor('month', monthKey(y,i)); return '<button data-month="'+i+'"><b>'+n+'</b>'+(g.length ? g.filter(x => x.progress>=100).length+'/'+g.length+' goals' : '<span class="mute">No goals</span>')+'</button>'; }).join('');
-    const mgs = S.goals.filter(g => g.year===y);
+    const mgs = S.goals.filter(g => gIn(g,y));
     const byArea = B.areas.map(a => [a.name, yg.filter(g => goalArea(g)===a.id)]).concat([['Other', yg.filter(g => !areaOf(goalArea(g)))]]).filter(x => x[1].length);
     body.innerHTML = '<div class="stepper"><button class="ib" data-ystep="-1" aria-label="Previous year">&#8249;</button><h2>'+y+'</h2><button class="ib" data-ystep="1" aria-label="Next year">&#8250;</button></div>'
       + '<div class="card"><div class="hd"><h2>Goals for '+y+'</h2><button class="btn alt sm" data-new="goal" data-pre="horizon=year&period='+y+'">Add</button></div>'+(yg.length ? byArea.map(([a,g]) => '<p class="mute" style="font-weight:600;margin:4px 0 8px">'+esc(a)+'</p>' + g.map(goalRow).join('')).join('') : '<p class="empty">No yearly goals yet. What should be true by December, in each area of your life?</p>')+'</div>'
@@ -1338,11 +1338,19 @@ const yOf = e => +e.date.slice(0,4), mOf = e => +e.date.slice(5,7)-1;
 const ents = (y,m) => S.entries.filter(e => yOf(e)===y && (m==null || mOf(e)===m));
 function tot(list){ const t = {inc:0,sav:0,exp:0}; for (const e of list){ if (e.type==='income') t.inc+=e.amount; else if (e.type==='saving') t.sav+=e.amount; else t.exp+=e.amount; } t.left = t.inc-t.sav-t.exp; return t; }
 function elapsed(y){ if (y<NOW.getFullYear()) return 1; if (y>NOW.getFullYear()) return 0; const dim = new Date(y,NOW.getMonth()+1,0).getDate(); return (NOW.getMonth() + NOW.getDate()/dim)/12; }
+const gIn = (g,y) => +g.sm.slice(0,4) <= y && +g.em.slice(0,4) >= y;
+const mIdx = k => +k.slice(0,4)*12 + (+k.slice(5,7)-1);
+const gMonths = g => mIdx(g.em) - mIdx(g.sm) + 1;
+const MS3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const mLbl = k => MS3[+k.slice(5,7)-1]+' '+k.slice(0,4);
+const gRange = g => g.sm===g.em ? mLbl(g.sm) : mLbl(g.sm)+' – '+mLbl(g.em);
+function gElapsed(g){ const a = mIdx(g.sm), n = gMonths(g), c = NOW.getFullYear()*12 + NOW.getMonth(); if (c < a) return 0; if (c > a+n-1) return 1; const dim = new Date(NOW.getFullYear(), NOW.getMonth()+1, 0).getDate(); return Math.min(1, (c - a + NOW.getDate()/dim) / n); }
+const gMonthsLeft = g => { const c = NOW.getFullYear()*12 + NOW.getMonth(), e = mIdx(g.em), a = mIdx(g.sm); return c > e ? 0 : e - Math.max(c, a) + 1; };
 function goalState(g){
-  const yr = ents(g.year,null), t = tot(yr);
+  const yr = S.entries.filter(e => { const k = e.date.slice(0,7); return k >= g.sm && k <= g.em; }), t = tot(yr);
   const linked = k => yr.filter(e => e.type===k && e.goal===g.id).reduce((a,e)=>a+e.amount,0);
   const cur = g.type==='save' ? g.start + linked('saving') : g.type==='debt' ? g.start + linked('expense') : g.type==='income' ? t.inc : g.type==='catcap' ? yr.filter(e => e.type==='expense' && e.cat===g.cat && !e.goal).reduce((a,e)=>a+e.amount,0) : t.exp;
-  const pct = g.target>0 ? cur/g.target : 0, pace = elapsed(g.year);
+  const pct = g.target>0 ? cur/g.target : 0, pace = gElapsed(g);
   let tag, cls;
   if (g.type==='cap' || g.type==='catcap'){ if (pct>1){tag='Over limit';cls='bad';} else if (pct>pace+0.05 && pace<1){tag='Spending fast';cls='wait';} else {tag='Within limit';cls='ok';} }
   else if (pct>=1){tag=g.type==='debt'?'Paid off':'Reached';cls='ok';} else if (pace===0){tag='Not started';cls='wait';} else if (pct>=pace-0.03){tag='On track';cls='ok';} else {tag=pace>=1?'Missed':'Behind';cls=pace>=1?'bad':'wait';}
@@ -1367,7 +1375,7 @@ function mHome(){
   const big = $('#heroBig'); big.textContent = money(t.left); big.classList.toggle('neg', t.left<0);
   $('#hInc').textContent = plain(t.inc); $('#hSav').textContent = plain(t.sav); $('#hExp').textContent = plain(t.exp);
   $('#hRate').textContent = t.inc>0 ? 'You saved '+Math.round(t.sav/t.inc*100)+'% of your income and spent '+Math.round(t.exp/t.inc*100)+'%.' : 'Add income to see your saving rate.';
-  const gs = S.goals.filter(g => g.year===MU.y);
+  const gs = S.goals.filter(g => gIn(g,MU.y));
   $('#goalHint').textContent = gs.length ? Math.round(elapsed(MU.y)*100)+'% of '+MU.y+' gone' : '';
   $('#homeGoals').innerHTML = gs.length ? gs.map(g => { const s = goalState(g); return '<div class="grow" data-mgo="goals"><div class="row"><b>'+esc(g.name)+'</b><span class="pill '+s.cls+'">'+s.tag+'</span></div><div class="meter"><div style="width:'+Math.min(100,s.pct*100)+'%;background:'+gColor(g)+'"></div></div><div class="row mute"><span class="nw">'+esc(money(s.cur))+' of '+esc(money(g.target))+'</span><span>'+Math.round(s.pct*100)+'%</span></div></div>'; }).join('') : '<p class="mute" style="margin:0">No money goals for '+MU.y+' yet. <button class="btn alt sm" data-mgo="goals" style="margin-left:6px">Set a goal</button></p>';
   $('#barsYr').textContent = MU.y; $('#catPer').textContent = per;
@@ -1391,7 +1399,7 @@ function drawBars(){
 }
 function drawLine(){
   const s = $('#cLine'), W = s.clientWidth, H = s.clientHeight; if (!W) return;
-  const sg = S.goals.filter(g => g.year===MU.y && g.type==='save');
+  const sg = S.goals.filter(g => gIn(g,MU.y) && g.type==='save');
   const target = sg.reduce((a,g)=>a+g.target,0), starts = sg.reduce((a,g)=>a+g.start,0);
   const last = MU.y<NOW.getFullYear() ? 11 : MU.y>NOW.getFullYear() ? -1 : NOW.getMonth();
   let c = starts; const pts = [];
@@ -1430,7 +1438,7 @@ function mAdd(){
   $('#goalWrap').hidden = MU.type==='income';
   $('#goalLbl').textContent = MU.type==='expense' ? 'Pay towards a debt' : 'Put towards goal';
   const sg = S.goals.filter(g => g.type===(MU.type==='expense'?'debt':'save')).sort((a,b)=>b.year-a.year), gcur = $('#fGoal').value;
-  $('#fGoal').innerHTML = '<option value="">'+(MU.type==='expense'?'Not a debt payment':'No specific goal')+'</option>' + sg.map(g => '<option value="'+esc(g.id)+'">'+esc(g.name)+' ('+g.year+')</option>').join('');
+  $('#fGoal').innerHTML = '<option value="">'+(MU.type==='expense'?'Not a debt payment':'No specific goal')+'</option>' + sg.map(g => '<option value="'+esc(g.id)+'">'+esc(g.name)+' ('+gRange(g)+')</option>').join('');
   if (sg.some(g => g.id===gcur)) $('#fGoal').value = gcur;
   if (!$('#fDate').value) $('#fDate').value = MU.m==null || (MU.y===NOW.getFullYear() && MU.m===NOW.getMonth()) ? today() : MU.y+'-'+pad((MU.m??0)+1)+'-01';
   $('#fSave').textContent = MU.edit ? 'Save changes' : 'Add ' + MU.type;
@@ -1446,14 +1454,14 @@ function mAdd(){
   }).join('') : '<li class="empty">Nothing added for this month yet.</li>';
 }
 function mGoals(){
-  const gs = S.goals.filter(g => g.year===MU.y), other = S.goals.length - gs.length;
+  const gs = S.goals.filter(g => gIn(g,MU.y)), other = S.goals.length - gs.length;
   $('#goalList').innerHTML = (gs.length ? gs.map(g => {
     const s = goalState(g), lim = g.type==='cap' || g.type==='catcap', left = lim ? g.target-s.cur : Math.max(0,g.target-s.cur);
-    const monthsLeft = MU.y===NOW.getFullYear() ? 12-NOW.getMonth() : MU.y>NOW.getFullYear() ? 12 : 0;
-    const tip = lim ? (left>=0 ? money(left)+' left to spend'+(g.type==='catcap'?' on '+g.cat:'')+' this year' : money(-left)+' over the limit') : s.pct>=1 ? (g.type==='debt'?'Debt cleared':'Goal reached') : monthsLeft ? 'About '+money(left/monthsLeft)+' a month to '+(g.type==='debt'?'clear it':'finish') : money(left)+' '+(g.type==='debt'?'still owed':'short');
-    return '<div class="card goal"><div class="top2"><div><h3>'+esc(g.name)+'</h3><span class="mute">'+mkind[g.type]+(g.type==='catcap'?': '+esc(g.cat):'')+' &middot; '+g.year+'</span></div><span class="pill '+s.cls+'">'+s.tag+'</span></div><div class="big2">'+esc(money(s.cur))+' <span class="mute" style="font-weight:400">'+(g.type==='debt'?'paid of ':'of ')+esc(money(g.target))+'</span></div><div class="meter"><div style="width:'+Math.min(100,s.pct*100)+'%;background:'+gColor(g)+'"></div></div><div class="mute">'+Math.round(s.pct*100)+'% &middot; '+esc(tip)+'</div><div class="gact">'+(g.type==='save'?'<button class="btn sm" data-gadd="'+esc(g.id)+'">Add saving</button>':g.type==='debt'?'<button class="btn sm" data-gadd="'+esc(g.id)+'">Add payment</button>':'')+'<button class="btn alt sm" data-ged="'+esc(g.id)+'">Edit</button><button class="btn alt sm" data-gdel="'+esc(g.id)+'">Delete</button></div></div>';
+    const monthsLeft = gMonthsLeft(g);
+    const tip = lim ? (left>=0 ? money(left)+' left to spend'+(g.type==='catcap'?' on '+g.cat:'')+(monthsLeft ? ' by '+mLbl(g.em) : '') : money(-left)+' over the limit') : s.pct>=1 ? (g.type==='debt'?'Debt cleared':'Goal reached') : monthsLeft ? 'About '+money(left/monthsLeft)+' a month to '+(g.type==='debt'?'clear it':'finish') : money(left)+' '+(g.type==='debt'?'still owed':'short');
+    return '<div class="card goal"><div class="top2"><div><h3>'+esc(g.name)+'</h3><span class="mute">'+mkind[g.type]+(g.type==='catcap'?': '+esc(g.cat):'')+' &middot; '+esc(gRange(g))+'</span></div><span class="pill '+s.cls+'">'+s.tag+'</span></div><div class="big2">'+esc(money(s.cur))+' <span class="mute" style="font-weight:400">'+(g.type==='debt'?'paid of ':'of ')+esc(money(g.target))+'</span></div><div class="meter"><div style="width:'+Math.min(100,s.pct*100)+'%;background:'+gColor(g)+'"></div></div><div class="mute">'+Math.round(s.pct*100)+'% &middot; '+esc(tip)+'</div><div class="gact">'+(g.type==='save'?'<button class="btn sm" data-gadd="'+esc(g.id)+'">Add saving</button>':g.type==='debt'?'<button class="btn sm" data-gadd="'+esc(g.id)+'">Add payment</button>':'')+'<button class="btn alt sm" data-ged="'+esc(g.id)+'">Edit</button><button class="btn alt sm" data-gdel="'+esc(g.id)+'">Delete</button></div></div>';
   }).join('') : '<div class="card mempty"><h2 style="font-size:22px">No money goals for '+MU.y+'</h2><p class="mute">Save up, pay off a debt, hit an income target or cap your spending.</p></div>') + (other ? '<p class="note">'+other+' goal'+(other>1?'s':'')+' in other years. Use the year arrows to see them.</p>' : '');
-  if (!$('#gYear').value) $('#gYear').value = MU.y;
+  if (!$('#gSm').value) gDefaults();
   syncGType();
 }
 function mMonths(){
@@ -2114,7 +2122,7 @@ document.addEventListener('click', e => {
   else if (d.ed){ const x = S.entries.find(v => v.id===d.ed); if (!x) return; MU.edit = x.id; MU.type = x.type; mAdd(); $('#fAmt').value = x.amount; $('#fDate').value = x.date; $('#fNote').value = x.note; if (x.type!=='saving') $('#fCat').value = x.cat; $('#fGoal').value = x.goal||''; mAdd(); window.scrollTo({top:0,behavior:'smooth'}); }
   else if (d.del){ const i = S.entries.findIndex(v => v.id===d.del); if (i<0) return; const [x] = S.entries.splice(i,1); saveM(); render(); toast('Entry deleted', () => { S.entries.push(x); saveM(); render(); }); }
   else if (d.gadd){ MU.type = (S.goals.find(v => v.id===d.gadd)||{}).type==='debt' ? 'expense' : 'saving'; MU.edit = null; MU.sub = 'add'; rMoney(); $('#fGoal').value = d.gadd; $('#fAmt').focus(); }
-  else if (d.ged){ const g = S.goals.find(v => v.id===d.ged); if (!g) return; MU.gEdit = g.id; $('#gName').value = g.name; $('#gType').value = g.type; $('#gTarget').value = g.target; $('#gYear').value = g.year; $('#gStart').value = g.start||''; syncGType(); $('#gCat').value = g.cat||''; $('#gfTtl').textContent = 'Edit money goal'; $('#gSave').textContent = 'Save changes'; $('#gCancel').hidden = false; mGoals(); $('#fGoalNew').scrollIntoView({behavior:'smooth'}); }
+  else if (d.ged){ const g = S.goals.find(v => v.id===d.ged); if (!g) return; MU.gEdit = g.id; $('#gName').value = g.name; $('#gType').value = g.type; $('#gTarget').value = g.target; $('#gSm').value = g.sm; $('#gEm').value = g.em; $('#gStart').value = g.start||''; syncGType(); $('#gCat').value = g.cat||''; $('#gfTtl').textContent = 'Edit money goal'; $('#gSave').textContent = 'Save changes'; $('#gCancel').hidden = false; mGoals(); $('#fGoalNew').scrollIntoView({behavior:'smooth'}); }
   else if (d.gdel){ const i = S.goals.findIndex(v => v.id===d.gdel); if (i<0) return; const [g] = S.goals.splice(i,1); saveM(); render(); toast('Goal deleted', () => { S.goals.splice(i,0,g); saveM(); render(); }); }
 });
 $('#bkAdd').onsubmit = e => { e.preventDefault(); addBook((e.submitter && e.submitter.dataset.addas) || 'want'); };
@@ -2143,17 +2151,20 @@ $('#fEntry').onsubmit = e => {
   MU.y = +date.slice(0,4); MU.m = +date.slice(5,7)-1;
   resetEntry(); saveM(); render();
 };
-function syncGType(){ const t = $('#gType').value; $('#gStartWrap').hidden = !['save','debt'].includes(t); $('#gStartLbl').textContent = t==='debt' ? 'Already paid off' : 'Already saved'; $('#gCatWrap').hidden = t!=='catcap'; $('#gTarget').placeholder = t==='debt' ? 'Total owed' : t==='catcap' ? 'Yearly limit' : '0'; const c = $('#gCat').value; $('#gCat').innerHTML = S.cats.expense.map(x => '<option>'+esc(x)+'</option>').join(''); if (S.cats.expense.includes(c)) $('#gCat').value = c; }
+function syncGType(){ const t = $('#gType').value; $('#gStartWrap').hidden = !['save','debt'].includes(t); $('#gStartLbl').textContent = t==='debt' ? 'Already paid off' : 'Already saved'; $('#gCatWrap').hidden = t!=='catcap'; $('#gTarget').placeholder = t==='debt' ? 'Total owed' : t==='catcap' ? 'Limit for the period' : '0'; const c = $('#gCat').value; $('#gCat').innerHTML = S.cats.expense.map(x => '<option>'+esc(x)+'</option>').join(''); if (S.cats.expense.includes(c)) $('#gCat').value = c; }
 $('#gType').onchange = syncGType;
 $('#fGoal').onchange = () => { $('#catWrap').hidden = MU.type==='saving' || (MU.type==='expense' && !!$('#fGoal').value); };
-function resetGoal(){ MU.gEdit = null; $('#fGoalNew').reset(); $('#gYear').value = MU.y; $('#gfTtl').textContent = 'New money goal'; $('#gSave').textContent = 'Add goal'; $('#gCancel').hidden = true; syncGType(); }
+function gDefaults(){ const y = MU.y, cy = NOW.getFullYear(); $('#gSm').value = y===cy ? cy+'-'+String(NOW.getMonth()+1).padStart(2,'0') : y+'-01'; $('#gEm').value = y+'-12'; }
+function resetGoal(){ MU.gEdit = null; $('#fGoalNew').reset(); gDefaults(); $('#gfTtl').textContent = 'New money goal'; $('#gSave').textContent = 'Add goal'; $('#gCancel').hidden = true; syncGType(); }
 $('#gCancel').onclick = () => { resetGoal(); mGoals(); };
 $('#fGoalNew').onsubmit = e => {
   e.preventDefault();
-  const target = num($('#gTarget').value), year = parseInt($('#gYear').value,10);
+  const target = num($('#gTarget').value), sm = $('#gSm').value, em = $('#gEm').value;
   if (!(target>0)){ toast('Enter a target above zero'); return; }
-  if (!(year>1990 && year<2200)){ toast('Enter a year like '+NOW.getFullYear()); return; }
-  const g = {name:$('#gName').value.trim().slice(0,60)||'Goal', type:$('#gType').value, target, year, start: ['save','debt'].includes($('#gType').value) ? (num($('#gStart').value)||0) : 0, cat: $('#gType').value==='catcap' ? $('#gCat').value : ''};
+  if (!/^\d{4}-\d{2}$/.test(sm) || !/^\d{4}-\d{2}$/.test(em)){ toast('Pick a start and finish month'); return; }
+  if (em < sm){ toast('The finish month needs to be after the start'); return; }
+  const year = +sm.slice(0,4);
+  const g = {name:$('#gName').value.trim().slice(0,60)||'Goal', type:$('#gType').value, target, year, sm, em, start: ['save','debt'].includes($('#gType').value) ? (num($('#gStart').value)||0) : 0, cat: $('#gType').value==='catcap' ? $('#gCat').value : ''};
   if (MU.gEdit){ const x = S.goals.find(v => v.id===MU.gEdit); if (x) Object.assign(x,g); toast('Goal updated'); }
   else { S.goals.push({id:uid(), ...g}); toast('Goal added'); }
   MU.y = year; resetGoal(); saveM(); render();
